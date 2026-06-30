@@ -1,0 +1,871 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CRANE Flow · 항공수입</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
+<style>
+/* =========================================================================
+   설정(CONFIG) — 구글 시트 연동 시 아래 APPS_SCRIPT_URL 만 채우면 됩니다.
+   비워두면 '연습 모드'(메모리, 새로고침 시 초기화)로 동작합니다.
+   ========================================================================= */
+:root{
+  --bg:#0f172a; --panel:#1a2436; --panel-2:#1e2c42; --card:#243348;
+  --card-hover:#2a3c57; --border:#334155; --border-soft:#2b3a52;
+  --text:#e2e8f0; --text-2:#9fb0c6; --text-3:#647088;
+  --common:#7c8aa3; --common-bg:rgba(124,138,163,.12);
+  --dtp:#2dd4bf; --dtp-bg:rgba(45,212,191,.13);
+  --dtd:#a78bfa; --dtd-bg:rgba(167,139,250,.14);
+  --ok:#34d399; --ok-bg:rgba(52,211,153,.14);
+  --warn:#fbbf24; --warn-bg:rgba(251,191,36,.14);
+  --danger:#f87171;
+  --m-pickup:#f59e0b; --m-inbound:#10b981; --m-onboard:#3b82f6; --m-connect:#8b5cf6; --m-arrival:#f43f5e;
+  --radius:10px; --mono:ui-monospace,SFMono-Regular,Menlo,monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{
+  background:var(--bg); color:var(--text);
+  font-family:"Pretendard","Pretendard Variable",-apple-system,system-ui,"Segoe UI",sans-serif;
+  font-size:14px; line-height:1.5; -webkit-font-smoothing:antialiased;
+}
+button{font-family:inherit;cursor:pointer}
+input,select{font-family:inherit}
+
+/* ---- Topbar ---- */
+.topbar{
+  display:flex;align-items:center;gap:18px;padding:12px 20px;
+  background:var(--panel);border-bottom:1px solid var(--border);
+  position:sticky;top:0;z-index:30;flex-wrap:wrap;
+}
+.brand{display:flex;align-items:baseline;gap:9px;font-weight:700;font-size:16px;letter-spacing:-.01em}
+.brand .sub{font-weight:500;color:var(--text-2);font-size:13px}
+.count-pill{
+  font-size:12px;color:var(--text-2);background:var(--panel-2);
+  border:1px solid var(--border-soft);padding:3px 10px;border-radius:999px;
+}
+.count-pill b{color:var(--dtp);font-weight:700}
+.tabs{display:flex;gap:4px;background:var(--panel-2);padding:3px;border-radius:9px}
+.tab{
+  border:none;background:transparent;color:var(--text-2);
+  padding:6px 14px;border-radius:7px;font-size:13px;font-weight:600;
+}
+.tab.active{background:var(--card);color:var(--text)}
+.spacer{flex:1}
+.filters{display:flex;align-items:center;gap:6px}
+.flabel{font-size:12px;color:var(--text-3);margin-right:2px}
+.chip{
+  display:inline-flex;align-items:center;gap:6px;border:1px solid var(--border);
+  background:transparent;color:var(--text-2);padding:5px 11px;border-radius:999px;font-size:12.5px;font-weight:600;
+}
+.chip .dot{width:8px;height:8px;border-radius:50%}
+.chip.active{border-color:transparent;color:#0f172a}
+.chip.active.all{background:var(--text-2);color:#0f172a}
+.btn{
+  border:1px solid var(--border);background:var(--panel-2);color:var(--text);
+  padding:7px 13px;border-radius:8px;font-size:13px;font-weight:600;display:inline-flex;align-items:center;gap:6px;
+}
+.btn:hover{background:var(--card)}
+.btn.primary{background:var(--dtp);color:#06302b;border-color:transparent}
+.btn.primary:hover{filter:brightness(1.07)}
+.sandbox{
+  font-size:11.5px;font-weight:600;color:var(--warn);background:var(--warn-bg);
+  border:1px solid rgba(251,191,36,.3);padding:4px 10px;border-radius:7px;
+}
+.month-sel{background:var(--panel-2);border:1px solid var(--border);color:var(--text);padding:6px 9px;border-radius:8px;font-size:13px;font-weight:600}
+
+/* ---- Board ---- */
+.board-wrap{padding:18px 20px 28px}
+.board{display:flex;flex-direction:column;gap:24px;min-height:60vh}
+.section{border-radius:12px}
+.section-head{display:flex;align-items:center;gap:10px;margin-bottom:11px;padding-left:11px;border-left:3px solid var(--common)}
+.section.tk-DTP .section-head{border-left-color:var(--dtp)}
+.section.tk-DTD .section-head{border-left-color:var(--dtd)}
+.sec-eyebrow{font-size:11px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--text-3)}
+.section.tk-DTP .sec-eyebrow{color:var(--dtp)}
+.section.tk-DTD .sec-eyebrow{color:var(--dtd)}
+.sec-name{font-size:14px;font-weight:700}
+.sec-count{font-size:11.5px;font-weight:700;color:var(--text-2);background:var(--panel-2);border:1px solid var(--border-soft);padding:1px 9px;border-radius:999px}
+.section-cols{display:flex;gap:14px;overflow-x:auto;padding-bottom:6px}
+.col{width:244px;flex:0 0 244px;display:flex;flex-direction:column}
+.col-head{
+  display:flex;align-items:center;gap:8px;padding:9px 12px;border-radius:9px 9px 0 0;
+  background:var(--panel);border:1px solid var(--border);border-bottom:none;
+  border-top:2px solid var(--common);
+}
+.col.tk-DTP .col-head{border-top-color:var(--dtp)}
+.col.tk-DTD .col-head{border-top-color:var(--dtd)}
+.col-head .eyebrow{font-size:10px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--text-3)}
+.col.tk-DTP .col-head .eyebrow{color:var(--dtp)}
+.col.tk-DTD .col-head .eyebrow{color:var(--dtd)}
+.col-head .title{font-size:13px;font-weight:700;flex:1;line-height:1.25}
+.col-head .cnt{font-size:12px;font-weight:700;color:var(--text-2);background:var(--panel-2);min-width:22px;text-align:center;padding:2px 7px;border-radius:999px}
+.col-body{
+  flex:1;background:var(--panel-2);border:1px solid var(--border);border-top:none;
+  border-radius:0 0 9px 9px;padding:9px;display:flex;flex-direction:column;gap:9px;min-height:120px;
+}
+.col-body.dragover{background:#22324b;outline:1px dashed var(--dtp);outline-offset:-4px}
+.col-body.dim{opacity:.4}
+.col-empty{color:var(--text-3);font-size:12px;text-align:center;padding:18px 8px;border:1px dashed var(--border-soft);border-radius:8px}
+
+/* ---- Card ---- */
+.card{
+  background:var(--card);border:1px solid var(--border-soft);border-left:3px solid var(--common);
+  border-radius:9px;padding:11px 12px;cursor:grab;transition:background .12s,transform .06s;
+}
+.card:hover{background:var(--card-hover)}
+.card:active{cursor:grabbing}
+.card.tk-DTP{border-left-color:var(--dtp)}
+.card.tk-DTD{border-left-color:var(--dtd)}
+.card.locked{opacity:.62}
+.card.dragging{opacity:.45}
+.card-top{display:flex;align-items:center;gap:6px;margin-bottom:7px;flex-wrap:wrap}
+.tag{font-size:10.5px;font-weight:700;padding:2px 7px;border-radius:5px;letter-spacing:.02em}
+.tag.dtp{color:var(--dtp);background:var(--dtp-bg)}
+.tag.dtd{color:var(--dtd);background:var(--dtd-bg)}
+.tag.inco{color:var(--text-2);background:var(--panel-2);font-family:var(--mono)}
+.tag.warn{color:var(--warn);background:var(--warn-bg)}
+.tag.ok{color:var(--ok);background:var(--ok-bg)}
+.card-route{display:flex;align-items:center;gap:6px;font-weight:600;font-size:12.5px;color:var(--text-2);margin-bottom:6px}
+.card-route .arr{color:var(--text-3);font-weight:500}
+.card-hawb{display:flex;align-items:baseline;gap:7px;margin-bottom:8px}
+.card-hawb .k{font-size:9px;font-weight:700;letter-spacing:.08em;color:var(--text-3);text-transform:uppercase;flex:0 0 auto}
+.card-hawb .v{font-family:var(--mono);font-size:15px;font-weight:600;color:var(--text);letter-spacing:.03em;line-height:1.15;word-break:break-all}
+.card-cust{font-size:12.5px;color:var(--text-2);margin-bottom:9px}
+.card-meta{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:11.5px;color:var(--text-3)}
+.card-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:9px;padding-top:8px;border-top:1px solid var(--border-soft)}
+.assignee{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--text-2)}
+.assignee .dot{width:8px;height:8px;border-radius:50%}
+.chk{font-size:11px;color:var(--text-3);font-weight:600}
+.chk.done{color:var(--ok)}
+.movers{display:flex;gap:5px;flex:0 0 auto}
+.mv{width:27px;height:24px;border:1px solid var(--border);background:var(--panel-2);color:var(--text-2);border-radius:6px;font-size:16px;line-height:1;display:flex;align-items:center;justify-content:center;padding:0}
+.mv:hover:not(:disabled){background:var(--card-hover);color:var(--text);border-color:var(--text-3)}
+.mv:disabled{opacity:.28;cursor:default}
+.mv.next:hover:not(:disabled){color:var(--dtp);border-color:var(--dtp)}
+
+/* ---- Drawer ---- */
+.overlay{position:fixed;inset:0;background:rgba(5,10,20,.55);z-index:40;opacity:0;pointer-events:none;transition:opacity .2s}
+.overlay.show{opacity:1;pointer-events:auto}
+.drawer{
+  position:fixed;top:0;right:0;height:100%;width:440px;max-width:94vw;background:var(--panel);
+  border-left:1px solid var(--border);z-index:50;transform:translateX(100%);transition:transform .22s ease;
+  display:flex;flex-direction:column;
+}
+.drawer.show{transform:translateX(0)}
+.drawer-head{padding:16px 18px;border-bottom:1px solid var(--border);display:flex;align-items:flex-start;gap:10px}
+.drawer-head .route{font-size:20px;font-weight:700;display:flex;align-items:center;gap:8px}
+.drawer-head .route .arr{color:var(--text-3);font-weight:500}
+.drawer-head .x{margin-left:auto;background:transparent;border:none;color:var(--text-2);font-size:22px;line-height:1;padding:2px 6px;border-radius:6px}
+.drawer-head .x:hover{background:var(--panel-2)}
+.drawer-body{flex:1;overflow-y:auto;padding:16px 18px;display:flex;flex-direction:column;gap:18px}
+.sec-title{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--text-3);margin-bottom:9px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.field{display:flex;flex-direction:column;gap:4px}
+.field label{font-size:11.5px;color:var(--text-3);font-weight:600}
+.field input,.field select{
+  background:var(--panel-2);border:1px solid var(--border);color:var(--text);
+  padding:7px 9px;border-radius:7px;font-size:13px;width:100%;
+}
+.field input:focus,.field select:focus{outline:none;border-color:var(--dtp)}
+
+/* step panel (signature: 교육 패널) */
+.step-panel{background:var(--panel-2);border:1px solid var(--border);border-radius:var(--radius);overflow:hidden}
+.step-head{padding:12px 14px;display:flex;align-items:center;gap:9px;border-bottom:1px solid var(--border)}
+.step-head .eyebrow{font-size:10px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--text-3)}
+.step-head .name{font-size:15px;font-weight:700}
+.step-head .trk{margin-left:auto;font-size:10.5px;font-weight:700;padding:2px 8px;border-radius:5px}
+.step-body{padding:13px 14px;display:flex;flex-direction:column;gap:13px}
+.why{font-size:12.5px;color:var(--text-2);background:rgba(124,138,163,.08);border-left:2px solid var(--common);padding:8px 11px;border-radius:0 7px 7px 0}
+.check-list{display:flex;flex-direction:column;gap:7px}
+.check{display:flex;align-items:flex-start;gap:9px;font-size:13px;cursor:pointer;user-select:none}
+.check input{margin-top:2px;accent-color:var(--dtp);width:15px;height:15px;flex:0 0 auto}
+.check.on span{color:var(--text-3);text-decoration:line-through}
+.mistakes{font-size:12px;color:var(--text-2)}
+.mistakes .lbl{color:var(--danger);font-weight:700;font-size:11px;letter-spacing:.04em;text-transform:uppercase;display:block;margin-bottom:5px}
+.mistakes ul{margin:0;padding-left:17px;display:flex;flex-direction:column;gap:3px}
+.contact{font-size:12px;color:var(--text-3)}
+.contact b{color:var(--text-2);font-weight:600}
+
+.owner-toggle{display:flex;gap:8px}
+.owner-toggle button{
+  flex:1;border:1px solid var(--border);background:var(--panel-2);color:var(--text-2);
+  padding:8px;border-radius:8px;font-size:12.5px;font-weight:600;text-align:center;
+}
+.owner-toggle button.on{border-color:transparent}
+.owner-toggle button.on.crane{background:var(--dtd-bg);color:var(--dtd)}
+.owner-toggle button.on.consignee{background:var(--warn-bg);color:var(--warn)}
+.note-warn{font-size:11.5px;color:var(--warn);margin-top:6px}
+
+.drawer-foot{padding:13px 18px;border-top:1px solid var(--border);display:flex;gap:9px;align-items:center}
+.drawer-foot .btn{flex:1;justify-content:center}
+.btn.adv{background:var(--dtp);color:#06302b;border-color:transparent}
+.btn.lock{background:var(--ok);color:#053527;border-color:transparent}
+.btn.ghost{background:transparent}
+
+/* ---- Calendar ---- */
+.cal-wrap{padding:18px 20px 28px}
+.cal-bar{display:flex;align-items:center;gap:14px;margin-bottom:14px;flex-wrap:wrap}
+.cal-bar h2{font-size:17px;font-weight:700;margin:0;min-width:130px}
+.nav-btn{border:1px solid var(--border);background:var(--panel-2);color:var(--text);width:32px;height:32px;border-radius:8px;font-size:15px}
+.legend{display:flex;gap:14px;margin-left:auto;flex-wrap:wrap}
+.legend span{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;color:var(--text-2)}
+.legend .sw{width:9px;height:9px;border-radius:3px}
+.cal-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:1px;background:var(--border);border:1px solid var(--border);border-radius:10px;overflow:hidden}
+.cal-dow{background:var(--panel);color:var(--text-3);font-size:11px;font-weight:700;text-align:center;padding:8px 0}
+.cal-dow.sun{color:#fb7185}.cal-dow.sat{color:#60a5fa}
+.cal-cell{background:var(--panel-2);min-height:104px;padding:6px 7px;display:flex;flex-direction:column;gap:4px}
+.cal-cell.out{background:#16202f}
+.cal-cell .dnum{font-size:12px;color:var(--text-3);font-weight:600}
+.cal-cell.today .dnum{background:var(--dtp);color:#06302b;border-radius:50%;width:21px;height:21px;display:flex;align-items:center;justify-content:center}
+.ev{font-size:10.5px;padding:2px 6px;border-radius:5px;display:flex;justify-content:space-between;gap:5px;cursor:pointer;line-height:1.3}
+.ev .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ev .ms{font-weight:700;flex:0 0 auto}
+
+/* ---- Add modal ---- */
+.modal{position:fixed;inset:0;z-index:60;display:none;align-items:center;justify-content:center;padding:20px}
+.modal.show{display:flex}
+.modal-card{background:var(--panel);border:1px solid var(--border);border-radius:14px;width:480px;max-width:100%;max-height:90vh;overflow-y:auto}
+.modal-head{padding:15px 18px;border-bottom:1px solid var(--border);font-weight:700;font-size:15px;display:flex;align-items:center}
+.modal-head .x{margin-left:auto;background:transparent;border:none;color:var(--text-2);font-size:20px}
+.modal-body{padding:16px 18px;display:flex;flex-direction:column;gap:12px}
+.modal-foot{padding:13px 18px;border-top:1px solid var(--border);display:flex;justify-content:flex-end;gap:9px}
+
+/* ---- toast ---- */
+.toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%) translateY(20px);background:var(--card);border:1px solid var(--border);color:var(--text);padding:10px 16px;border-radius:9px;font-size:13px;z-index:80;opacity:0;pointer-events:none;transition:.2s}
+.toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+.toast.warn{border-color:var(--warn);color:var(--warn)}
+
+.hidden{display:none!important}
+::-webkit-scrollbar{height:10px;width:10px}
+::-webkit-scrollbar-thumb{background:#2c3c56;border-radius:6px}
+::-webkit-scrollbar-track{background:transparent}
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <div class="brand">CRANE Flow <span class="sub">항공수입</span></div>
+  <div class="count-pill">총 <b id="activeCount">0</b>건 진행중</div>
+  <div class="tabs">
+    <button class="tab active" data-view="board" onclick="setView('board')">보드</button>
+    <button class="tab" data-view="calendar" onclick="setView('calendar')">캘린더</button>
+  </div>
+  <div class="spacer"></div>
+  <select id="sheetSel" class="month-sel hidden" onchange="onSheetChange(this.value)" title="월 시트"></select>
+  <div class="filters" id="filters"><span class="flabel">담당자</span></div>
+  <button class="btn primary" id="syncBtn" onclick="reloadData()" title="마스터에서 동기화">↻ 동기화</button>
+  <button class="btn primary hidden" id="addBtn" onclick="openAdd()">+ Job 추가</button>
+  <span class="sandbox" id="sandboxBadge">연습 모드 · 샘플 데이터</span>
+</div>
+
+<div id="boardView" class="board-wrap"><div class="board" id="board"></div></div>
+
+<div id="calendarView" class="cal-wrap hidden">
+  <div class="cal-bar">
+    <button class="nav-btn" onclick="moveMonth(-1)">‹</button>
+    <h2 id="calTitle"></h2>
+    <button class="nav-btn" onclick="moveMonth(1)">›</button>
+    <button class="btn ghost" onclick="goToday()">오늘</button>
+    <div class="legend">
+      <span><i class="sw" style="background:var(--m-pickup)"></i>픽업</span>
+      <span><i class="sw" style="background:var(--m-onboard)"></i>온보드</span>
+      <span><i class="sw" style="background:var(--m-connect)"></i>커넥팅</span>
+      <span><i class="sw" style="background:var(--m-arrival)"></i>도착</span>
+      <span><i class="sw" style="background:var(--m-inbound)"></i>입고</span>
+    </div>
+  </div>
+  <div class="cal-grid" id="calGrid"></div>
+</div>
+
+<div class="overlay" id="overlay" onclick="closeDrawer()"></div>
+<div class="drawer" id="drawer"></div>
+
+<div class="modal" id="addModal">
+  <div class="modal-card">
+    <div class="modal-head">새 Job 추가<button class="x" onclick="closeAdd()">×</button></div>
+    <div class="modal-body" id="addBody"></div>
+    <div class="modal-foot">
+      <button class="btn ghost" onclick="closeAdd()">취소</button>
+      <button class="btn primary" onclick="submitAdd()">추가</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+/* =====================================================================
+   CONFIG
+   ===================================================================== */
+const APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwGZ_ZbL0l2bST-Z-vnFzDIUZRiGgBJscEjsq7OK5mj-0DWoKI5ffddKWXvleVxgjSwqg/exec"; // 새 Flow 시트 Apps Script 웹앱
+const ASSIGNEES = [
+  { name:"Jeno",   color:"#2dd4bf" },
+  { name:"Kevin",  color:"#a78bfa" },
+  { name:"Rafael", color:"#f59e0b" },
+  { name:"Ethan",  color:"#38bdf8" },
+];
+const INCOTERMS = ["EXW","FCA","FOB","CPT","CIP","CFR","CIF","DAP","DPU","DDP"];
+const MILESTONES = [
+  { key:"pickup",    label:"픽업",   color:"var(--m-pickup)" },
+  { key:"onboard",   label:"온보드", color:"var(--m-onboard)" },
+  { key:"connecting",label:"커넥팅", color:"var(--m-connect)" },
+  { key:"arrival",   label:"도착",   color:"var(--m-arrival)" },
+  { key:"inbound",   label:"입고",   color:"var(--m-inbound)" },
+];
+
+/* 단계 정의 + 교육(SOP) 콘텐츠 — 자유롭게 수정하세요 */
+const STEPS = [
+  { key:"prealert", phase:"접수", label:"Pre-alert / Confirm 확인", track:"common",
+    why:"잘못된 서류로 시작하면 이후 전 단계가 틀어져요. 시작점에서 한 번 검증하면 사고를 막습니다.",
+    items:["Origin Pre-alert 수신 (MAWB·HAWB·Invoice·Packing)","Confirm Job 여부 확인","중량·수량을 Pre-alert와 대조"],
+    mistakes:["MAWB만 보고 HAWB 누락","중량 단위(GW/CW) 혼동"], contact:"Origin 담당 / 혼재사" },
+  { key:"an", phase:"접수", label:"AN 발송", track:"common",
+    why:"화주가 도착·통관·픽업을 준비하는 첫 신호예요.",
+    items:["AN 템플릿에 화물정보 입력","Incoterm 문구·면장주체 반영","화주에게 발송 후 수신확인"],
+    mistakes:["면장주체(수입자) 잘못 기재","ETA 오기재"], contact:"화주 담당자" },
+  { key:"confirm", phase:"접수", label:"Job Confirm", track:"common",
+    why:"여기서 트랙(DTP/DTD)이 정해지고 이후 흐름이 갈립니다. 가장 중요한 분기점이에요.",
+    items:["서비스 타입(DTP/DTD) 확정","Incoterm 확정","담당자 지정"],
+    mistakes:["Incoterm만 보고 트랙 자동판단 — 계약 스코프 확인 필수","담당자 미지정"], contact:"영업 / 화주" },
+  { key:"milestone", phase:"운송", label:"마일스톤 입력", track:"common",
+    why:"물리 이동 일정이 캘린더에 떠야 도착일을 놓치지 않아요.",
+    items:["픽업·온보드·커넥팅 일정 입력","도착(ETA)·입고 예정일 입력","캘린더 반영 확인"],
+    mistakes:["커넥팅편 누락","현지/로컬 시간 혼동"], contact:"혼재사 / 항공사" },
+  { key:"arrival", phase:"운송", label:"도착 확인", track:"common",
+    why:"도착이 확인돼야 DTP는 DO로, DTD는 통관으로 넘어갑니다.",
+    items:["항공기 도착 확인","보세창고 입고(Inbound) 확인","이상 유무(파손·수량) 체크"],
+    mistakes:["입고 전 통관 진행 시도","쇼크워치·파손 미확인"], contact:"보세창고 / 혼재사" },
+  { key:"do", phase:"분기 · DTP", label:"DO 전송", track:"DTP",
+    why:"DTP는 여기서 Crane 핸들링이 끝납니다. 이후 통관·배송은 수입자 몫이에요.",
+    items:["운임·비용 정산 조건 확인","D/O 발행 / 수령","수입자에게 DO 전송 후 수신확인"],
+    mistakes:["미정산 상태로 DO 선전송","수신확인 누락"], contact:"수입자 / 항공사" },
+  { key:"clearance", phase:"분기 · DTD", label:"수입통관", track:"DTD",
+    why:"DTD의 핵심 분기. DDP는 내가 진행+세금 선납, DAP는 수입자 통관 완료를 기다리는 상태예요.",
+    items:["통관 주체 확인 (DDP=Crane / DAP=수입자)","DDP: 관세사 의뢰 + 관·부가세 선납","DAP: 수입자 통관 완료 확인"],
+    mistakes:["DAP인데 Crane이 통관 진행","DDP 선납 세금을 비용에 미반영"], contact:"관세사 / 수입자" },
+  { key:"transport", phase:"분기 · DTD", label:"운송", track:"DTD",
+    why:"통관 완료분을 화주 문전까지 운송합니다.",
+    items:["D/O 확보 후 배차 요청","보세구역 반출","운송사 픽업·배송 일정 확인"],
+    mistakes:["DO 없이 배차","반출 전 배송 출발"], contact:"운송사" },
+  { key:"pod", phase:"분기 · DTD", label:"POD 업로드·전달", track:"DTD",
+    why:"배송 증빙입니다. Origin·화주 청구·정산의 근거가 돼요.",
+    items:["배송 완료 POD 수령","POD 업로드","Origin에 POD 전달"],
+    mistakes:["POD 미수령 종결","Origin 전달 누락"], contact:"운송사 / Origin" },
+  { key:"cost", phase:"정산", label:"비용입력", track:"common",
+    why:"DTP·DTD가 모두 여기로 모여요. 비용이 들어가야 청구가 가능합니다.",
+    items:["항공운임·핸들링·DO/통관/운송비 입력","DDP 선납 관·부가세 반영","매입·매출 대조"],
+    mistakes:["선납 세금 누락","통화·환율 오기재"], contact:"회계 / 화주" },
+  { key:"lock", phase:"정산", label:"Lock (종결)", track:"common",
+    why:"종결 단계. 잠그면 더 이상 수정되지 않아 미결을 방지합니다.",
+    items:["모든 비용·서류 최종 확인","청구 가능 상태 확인","Job 잠금(Lock)"],
+    mistakes:["미결 항목 둔 채 Lock","POD·통관 서류 누락"], contact:"—" },
+];
+const STEP_MAP = Object.fromEntries(STEPS.map(s=>[s.key,s]));
+function trackOrder(type){ return STEPS.filter(s=> s.track==="common" || s.track===type).map(s=>s.key); }
+function nextKey(job){ const o=trackOrder(job.serviceType); const i=o.indexOf(job.currentStep); return i>=0&&i<o.length-1?o[i+1]:null; }
+function prevKey(job){ const o=trackOrder(job.serviceType); const i=o.indexOf(job.currentStep); return i>0?o[i-1]:null; }
+
+/* =====================================================================
+   STATE + STORE
+   ===================================================================== */
+let jobs=[], filterAssignee="all", view="board", calDate=new Date(2026,5,29), openId=null;
+let currentSheet=null, sheetList=[];
+
+/* ---- API (기존 Apps Script 규격 재사용) ---- */
+async function apiGet(params){ const r=await fetch(APPS_SCRIPT_URL+"?"+new URLSearchParams(params)); return r.json(); }
+async function apiPost(params){ const r=await fetch(APPS_SCRIPT_URL,{method:"POST",body:new URLSearchParams(params)}); return r.json(); }
+
+const Store = {
+  async sheets(){
+    if(!APPS_SCRIPT_URL) return [];
+    try{ const d=await apiGet({action:"getSheetList"}); return d.sheets||[]; }catch(e){ return []; }
+  },
+  async load(sheet){
+    if(!APPS_SCRIPT_URL) return seedData();
+    try{
+      const d=await apiGet({action:"sync", sheet:sheet||""});
+      currentSheet=d.sheetName||sheet||null;
+      const flowMap={}; (d.flow||[]).forEach(f=>{ if(f.Key) flowMap[String(f.Key)]=f; });
+      return (d.shipments||[]).map(s=>shipmentToJob(s, flowMap));
+    }catch(e){ toast("동기화 실패 — 연습 데이터로 표시","warn"); return seedData(); }
+  },
+  async save(job){
+    if(!APPS_SCRIPT_URL) return;
+    try{ await apiPost({action:"saveFlow", data:JSON.stringify(jobToFlow(job))}); }
+    catch(e){ toast("저장 실패 (Flow 시트)","warn"); }
+  }
+};
+
+/* 매칭 키: 마스터 A열(순번)은 안 쓰고, 안 바뀌는 HAWB+MAWB로 생성. N/A는 빈값 처리 */
+function jobKey(hawb,mawb){
+  const n=v=>{ v=String(v||"").trim().toUpperCase(); return v==="N/A"?"":v; };
+  return n(hawb)+"|"+n(mawb);
+}
+
+/* ProjectRemark(예: "EXW_DTP", "DAP ICN AIRPORT", "DDP")에서 Incoterm·서비스타입 추출 */
+function parseProjectRemark(pr){
+  const t=String(pr||"").toUpperCase();
+  const incos=["EXW","FCA","FOB","CPT","CIP","CFR","CIF","DDP","DPU","DAP"];
+  const incoterm = incos.find(c=>t.indexOf(c)!==-1) || "DAP";
+  let serviceType="";
+  if(t.indexOf("DTP")!==-1) serviceType="DTP";
+  else if(t.indexOf("DTD")!==-1) serviceType="DTD";
+  else if(t.indexOf("AIRPORT")!==-1) serviceType="DTP";   // 공항 인도 = Port
+  else serviceType="DTD";                                  // 기본 DTD (보드에서 수정 가능)
+  return { incoterm, serviceType };
+}
+
+/* Flow 기록에 단계가 없을 때(=새 화물) 1회성 추정. 이후 보드에서 옮기면 Flow 시트에 저장됨 */
+function backfillStep(s){
+  const dd=String(s.DeliveryDate||""), rs=String(s.RemarkStatus||"");
+  if(dd.indexOf("통관")!==-1) return "clearance";
+  if(/마감/.test(dd)) return "cost";
+  if(/착|POST|Post|완료/.test(dd)) return "transport";
+  if(rs.indexOf("완료")!==-1) return "arrival";
+  return "prealert";
+}
+
+/* 마스터 행(s) + Flow 기록(f, 같은 Key)을 하나의 카드로 병합 */
+function shipmentToJob(s, flowMap){
+  const key = jobKey(s.HAWB, s.MAWB) || ("ROW|"+(s.id||Math.random()));
+  const f = (flowMap && flowMap[key]) || {};
+  const pr = parseProjectRemark(s.ProjectRemark);
+  const incoterm = f.Incoterm || pr.incoterm;
+  const serviceType = (f.ServiceType==="DTP"||f.ServiceType==="DTD") ? f.ServiceType : pr.serviceType;
+  let ms={}, ck={};
+  try{ if(f.Milestones) ms=JSON.parse(f.Milestones); }catch(e){}
+  try{ if(f.Checklist)  ck=JSON.parse(f.Checklist); }catch(e){}
+  let cost=null; if(f.Cost!==""&&f.Cost!=null&&!isNaN(Number(f.Cost))) cost=Number(f.Cost);
+  const currentStep = (f.Step && STEP_MAP[f.Step]) ? f.Step : backfillStep(s);
+  const clearanceOwner = f.ClearanceOwner || (incoterm==="DDP"?"CRANE":(["DAP","DPU"].includes(incoterm)?"CONSIGNEE":null));
+  return {
+    id:key, hawb:s.HAWB||"-", mawb:s.MAWB||"-",
+    customer:(s.Customer||s.Consignee||"-"), consignee:s.Consignee||"-",
+    route:s.Route||"", tonnage:s.Tonnage||"", eta:s.ETA||"", dueDate:s.DueDate||"",
+    serviceType, incoterm, assignee:f.Assignee||"",
+    currentStep, clearanceOwner, cost,
+    locked: !!(f.Locked && String(f.Locked).trim()),
+    milestones:ms, checklist:ck, projectRemark:s.ProjectRemark||""
+  };
+}
+
+/* 보드 → Flow 시트 레코드 (Key + Flow 정보만. 마스터 칼럼은 안 보냄) */
+function jobToFlow(job){
+  return {
+    Key:job.id,
+    ServiceType:job.serviceType, Incoterm:job.incoterm, Step:job.currentStep,
+    Assignee:job.assignee||"", ClearanceOwner:job.clearanceOwner||"",
+    Cost:(job.cost==null?"":job.cost), Locked:(job.locked?"1":""),
+    Milestones:JSON.stringify(job.milestones||{}), Checklist:JSON.stringify(job.checklist||{})
+  };
+}
+
+function seedData(){
+  const mk=(o)=>Object.assign({clearanceOwner:null,cost:null,locked:false,checklist:{},milestones:{},route:(o.origin?o.origin+"-ICN":"")},o);
+  return [
+    mk({id:"J-2601",hawb:"CWL26060028",mawb:"014-12345675",customer:"Cognex",consignee:"코그넥스코리아",origin:"ORD",serviceType:"DTD",incoterm:"DDP",assignee:"Jeno",eta:"2026-07-01",dueDate:"2026-07-03",currentStep:"clearance",clearanceOwner:"CRANE",milestones:{pickup:"2026-06-25",onboard:"2026-06-27",connecting:"2026-06-28",arrival:"2026-07-01"}}),
+    mk({id:"J-2602",hawb:"CWL2606011",mawb:"014-99882211",customer:"AWS",consignee:"아마존웹서비시즈",origin:"MXP",serviceType:"DTP",incoterm:"EXW",assignee:"Kevin",eta:"2026-06-30",dueDate:"2026-07-02",currentStep:"arrival",milestones:{pickup:"2026-06-24",onboard:"2026-06-26",arrival:"2026-06-30"}}),
+    mk({id:"J-2603",hawb:"CWL2606044",mawb:"180-55667788",customer:"VIASAT",consignee:"비아셋코리아",origin:"GIG",serviceType:"DTD",incoterm:"DAP",assignee:"Rafael",eta:"2026-07-02",dueDate:"2026-07-04",currentStep:"milestone",milestones:{pickup:"2026-06-28",onboard:"2026-06-30"}}),
+    mk({id:"J-2604",hawb:"CWL2606051",mawb:"988-11223344",customer:"Constellation",consignee:"콘스텔레이션",origin:"GEO",serviceType:"DTD",incoterm:"DDP",assignee:"Ethan",eta:"2026-06-29",dueDate:"2026-07-01",currentStep:"transport",clearanceOwner:"CRANE",milestones:{pickup:"2026-06-22",onboard:"2026-06-25",arrival:"2026-06-29",inbound:"2026-06-29"}}),
+    mk({id:"J-2605",hawb:"CWL2606060",mawb:"014-33445566",customer:"Eaton",consignee:"이튼코리아",origin:"ATL",serviceType:"DTP",incoterm:"FCA",assignee:"Kevin",eta:"2026-06-27",dueDate:"2026-06-30",currentStep:"do",milestones:{pickup:"2026-06-23",onboard:"2026-06-25",arrival:"2026-06-27",inbound:"2026-06-27"}}),
+    mk({id:"J-2606",hawb:"CWL2606072",mawb:"180-77889900",customer:"Modec",consignee:"모덱코리아",origin:"GIG",serviceType:"DTD",incoterm:"DAP",assignee:"Rafael",eta:"2026-06-26",dueDate:"2026-06-29",currentStep:"pod",clearanceOwner:"CONSIGNEE",milestones:{pickup:"2026-06-20",onboard:"2026-06-23",arrival:"2026-06-26",inbound:"2026-06-26"}}),
+    mk({id:"J-2607",hawb:"CWL2606085",mawb:"014-66778899",customer:"Cognex",consignee:"코그넥스코리아",origin:"ORD",serviceType:"DTP",incoterm:"EXW",assignee:"Jeno",eta:"2026-06-24",dueDate:"2026-06-26",currentStep:"cost",milestones:{pickup:"2026-06-18",onboard:"2026-06-21",arrival:"2026-06-24",inbound:"2026-06-24"}}),
+  ];
+}
+
+/* =====================================================================
+   RENDER
+   ===================================================================== */
+function assigneeColor(n){ const a=ASSIGNEES.find(x=>x.name===n); return a?a.color:"#7c8aa3"; }
+function visible(){ return jobs.filter(j=> filterAssignee==="all" || j.assignee===filterAssignee); }
+
+function render(){
+  renderFilters(); updateCounts();
+  if(view==="board") renderBoard(); else renderCalendar();
+}
+
+function renderFilters(){
+  const el=document.getElementById("filters");
+  el.querySelectorAll(".chip").forEach(c=>c.remove());
+  const all=document.createElement("button");
+  all.className="chip all"+(filterAssignee==="all"?" active":"");
+  all.textContent="전체"; all.onclick=()=>{filterAssignee="all";render();};
+  el.appendChild(all);
+  ASSIGNEES.forEach(a=>{
+    const b=document.createElement("button");
+    b.className="chip"+(filterAssignee===a.name?" active":"");
+    if(filterAssignee===a.name) b.style.background=a.color;
+    b.innerHTML=`<i class="dot" style="background:${a.color}"></i>${a.name}`;
+    b.onclick=()=>{filterAssignee=a.name;render();};
+    el.appendChild(b);
+  });
+}
+
+function updateCounts(){
+  const active=visible().filter(j=>!j.locked).length;
+  document.getElementById("activeCount").textContent=active;
+  const connected=!!APPS_SCRIPT_URL;
+  document.getElementById("sandboxBadge").classList.toggle("hidden", connected);
+  document.getElementById("syncBtn").classList.toggle("hidden", !connected);
+  document.getElementById("addBtn").classList.toggle("hidden", connected);
+}
+
+const SECTIONS=[
+  { id:"head", track:"common", eyebrow:"① 공통", title:"접수 → 도착", keys:["prealert","an","confirm","milestone","arrival"] },
+  { id:"dtp",  track:"DTP",    eyebrow:"② DTP 분기", title:"Door → Port", keys:["do"] },
+  { id:"dtd",  track:"DTD",    eyebrow:"③ DTD 분기", title:"Door → Door", keys:["clearance","transport","pod"] },
+  { id:"tail", track:"common", eyebrow:"④ 공통", title:"정산 → 종결", keys:["cost","lock"] },
+];
+
+function renderBoard(){
+  const board=document.getElementById("board"); board.innerHTML="";
+  const data=visible();
+  SECTIONS.forEach(sec=>{
+    const secEl=document.createElement("div");
+    secEl.className="section tk-"+sec.track;
+    const secCount=data.filter(j=>sec.keys.includes(j.currentStep)).length;
+    secEl.innerHTML=`
+      <div class="section-head">
+        <span class="sec-eyebrow">${sec.eyebrow}</span>
+        <span class="sec-name">${sec.title}</span>
+        <span class="sec-count">${secCount}</span>
+      </div>`;
+    const cols=document.createElement("div");
+    cols.className="section-cols";
+    sec.keys.forEach(k=>cols.appendChild(columnEl(STEP_MAP[k],data)));
+    secEl.appendChild(cols);
+    board.appendChild(secEl);
+  });
+}
+
+function columnEl(step,data){
+  const col=document.createElement("div");
+  col.className="col tk-"+step.track;
+  const cards=data.filter(j=>j.currentStep===step.key);
+  col.innerHTML=`
+    <div class="col-head">
+      <div style="flex:1">
+        <div class="eyebrow">${step.phase}</div>
+        <div class="title">${step.label}</div>
+      </div>
+      <div class="cnt">${cards.length}</div>
+    </div>`;
+  const body=document.createElement("div");
+  body.className="col-body"; body.dataset.step=step.key;
+  if(cards.length===0){ body.innerHTML=`<div class="col-empty">없음</div>`; }
+  else cards.forEach(j=>body.appendChild(cardEl(j)));
+  body.addEventListener("dragover",e=>{ e.preventDefault(); body.classList.add("dragover"); });
+  body.addEventListener("dragleave",()=>body.classList.remove("dragover"));
+  body.addEventListener("drop",e=>{ e.preventDefault(); body.classList.remove("dragover"); onDrop(step.key); });
+  col.appendChild(body);
+  return col;
+}
+
+function cardEl(j){
+  const el=document.createElement("div");
+  el.className="card tk-"+j.serviceType+(j.locked?" locked":"");
+  el.draggable=!j.locked;
+  const step=STEP_MAP[j.currentStep];
+  const total=step?step.items.length:0;
+  const done=total?Object.values(j.checklist[j.currentStep]||{}).filter(Boolean).length:0;
+  const ddpWarn = j.serviceType==="DTD"&&j.currentStep==="clearance"&&j.clearanceOwner==="CRANE";
+  const dapWait = j.serviceType==="DTD"&&j.currentStep==="clearance"&&j.clearanceOwner==="CONSIGNEE";
+  const nk=nextKey(j), pk=prevKey(j);
+  el.innerHTML=`
+    <div class="card-top">
+      <span class="tag ${j.serviceType==='DTP'?'dtp':'dtd'}">${j.serviceType}</span>
+      <span class="tag inco">${j.incoterm}</span>
+      ${ddpWarn?`<span class="tag warn">선납</span>`:""}
+      ${dapWait?`<span class="tag warn">대기</span>`:""}
+      ${j.locked?`<span class="tag ok">✓ 종결</span>`:""}
+    </div>
+    <div class="card-hawb"><span class="k">HAWB</span><span class="v">${j.hawb}</span></div>
+    <div class="card-route">${j.route||"-"} · ${j.customer}</div>
+    <div class="card-cust">${j.consignee}${j.tonnage?` · ${j.tonnage}`:""}</div>
+    <div class="card-meta">
+      <span>ETA ${j.eta||"-"}</span>
+      <span class="chk ${done===total&&total>0?'done':''}">체크 ${done}/${total}</span>
+    </div>
+    <div class="card-foot">
+      <span class="assignee"><i class="dot" style="background:${assigneeColor(j.assignee)}"></i>${j.assignee}</span>
+      ${j.locked?"":`<div class="movers">
+        <button class="mv prev" title="이전 단계로" ${pk?"":"disabled"} onclick="event.stopPropagation();movePrev('${j.id}')">‹</button>
+        <button class="mv next" title="다음 단계로" ${nk?"":"disabled"} onclick="event.stopPropagation();moveNext('${j.id}')">›</button>
+      </div>`}
+    </div>`;
+  el.addEventListener("dragstart",e=>{ dragId=j.id; el.classList.add("dragging"); dimColumns(j.serviceType); });
+  el.addEventListener("dragend",()=>{ el.classList.remove("dragging"); undim(); });
+  el.addEventListener("click",e=>{ if(!el.classList.contains("dragging")) openDrawer(j.id); });
+  return el;
+}
+
+let dragId=null;
+function dimColumns(type){
+  document.querySelectorAll(".col").forEach(c=>{
+    const t=c.className.match(/tk-(\w+)/)[1];
+    if(t!=="common"&&t!==type) c.querySelector(".col-body").classList.add("dim");
+  });
+}
+function undim(){ document.querySelectorAll(".col-body").forEach(b=>b.classList.remove("dim")); }
+function onDrop(stepKey){
+  const j=jobs.find(x=>x.id===dragId); if(!j||j.locked) return;
+  const step=STEP_MAP[stepKey];
+  if(step.track!=="common" && step.track!==j.serviceType){
+    toast(`${j.serviceType} 화물은 '${step.label}' 단계를 거치지 않아요`,"warn"); return;
+  }
+  if(j.currentStep===stepKey) return;
+  j.currentStep=stepKey; Store.save(j); render();
+  if(openId===j.id) renderDrawer();
+}
+
+/* ---- Drawer ---- */
+function openDrawer(id){ openId=id; renderDrawer(); document.getElementById("drawer").classList.add("show"); document.getElementById("overlay").classList.add("show"); }
+function closeDrawer(){ openId=null; document.getElementById("drawer").classList.remove("show"); document.getElementById("overlay").classList.remove("show"); }
+
+function renderDrawer(){
+  const j=jobs.find(x=>x.id===openId); if(!j) return;
+  const step=STEP_MAP[j.currentStep];
+  const trackClr = j.serviceType==="DTP"?"var(--dtp)":"var(--dtd)";
+  const trackBg  = j.serviceType==="DTP"?"var(--dtp-bg)":"var(--dtd-bg)";
+  if(!j.checklist[j.currentStep]) j.checklist[j.currentStep]={};
+  const ck=j.checklist[j.currentStep];
+  const nk=nextKey(j);
+  const d=document.getElementById("drawer");
+  d.innerHTML=`
+    <div class="drawer-head">
+      <div>
+        <div class="route" style="font-size:17px">${j.route||"-"}</div>
+        <div style="font-size:12.5px;color:var(--text-2);margin-top:3px">${j.customer} · ${j.consignee}</div>
+      </div>
+      <button class="x" onclick="closeDrawer()">×</button>
+    </div>
+    <div class="drawer-body">
+
+      <div>
+        <div class="sec-title">화물 정보</div>
+        <div class="grid2">
+          ${inputF(j,"hawb","HAWB")}
+          ${inputF(j,"mawb","MAWB")}
+          ${inputF(j,"route","Route")}
+          ${inputF(j,"customer","고객사")}
+          ${inputF(j,"eta","ETA")}
+          ${inputF(j,"dueDate","Due")}
+        </div>
+      </div>
+
+      <div>
+        <div class="sec-title">서비스 · 담당</div>
+        <div class="grid2">
+          <div class="field"><label>서비스 타입</label>
+            <select onchange="upd('${j.id}','serviceType',this.value)" ${j.locked?'disabled':''}>
+              <option value="DTP" ${j.serviceType==='DTP'?'selected':''}>DTP · Door→Port</option>
+              <option value="DTD" ${j.serviceType==='DTD'?'selected':''}>DTD · Door→Door</option>
+            </select></div>
+          <div class="field"><label>Incoterm</label>
+            <select onchange="onIncoterm('${j.id}',this.value)" ${j.locked?'disabled':''}>
+              ${INCOTERMS.map(i=>`<option ${j.incoterm===i?'selected':''}>${i}</option>`).join('')}
+            </select></div>
+          <div class="field"><label>담당자</label>
+            <select onchange="upd('${j.id}','assignee',this.value)" ${j.locked?'disabled':''}>
+              ${ASSIGNEES.map(a=>`<option ${j.assignee===a.name?'selected':''}>${a.name}</option>`).join('')}
+            </select></div>
+        </div>
+      </div>
+
+      <div>
+        <div class="sec-title">마일스톤</div>
+        <div class="grid2">
+          ${MILESTONES.map(m=>`<div class="field"><label>${m.label}</label>
+            <input type="date" value="${j.milestones[m.key]||''}" onchange="updMs('${j.id}','${m.key}',this.value)" ${j.locked?'disabled':''}></div>`).join('')}
+        </div>
+      </div>
+
+      <div class="step-panel">
+        <div class="step-head">
+          <div><div class="eyebrow">현재 단계 · ${step.phase}</div><div class="name">${step.label}</div></div>
+          <span class="trk" style="color:${trackClr};background:${trackBg}">${step.track==='common'?'공통':step.track}</span>
+        </div>
+        <div class="step-body">
+          <div class="why">${step.why}</div>
+
+          ${j.serviceType==="DTD"&&j.currentStep==="clearance"?`
+          <div>
+            <label style="font-size:11.5px;color:var(--text-3);font-weight:600;display:block;margin-bottom:7px">통관 주체</label>
+            <div class="owner-toggle">
+              <button class="${j.clearanceOwner==='CRANE'?'on crane':''}" onclick="setOwner('${j.id}','CRANE')">DDP · Crane 진행</button>
+              <button class="${j.clearanceOwner==='CONSIGNEE'?'on consignee':''}" onclick="setOwner('${j.id}','CONSIGNEE')">DAP · 수입자 진행</button>
+            </div>
+            ${j.clearanceOwner==='CRANE'?`<div class="note-warn">⚠ Crane이 관·부가세를 선납합니다 — 비용입력 단계에 꼭 반영하세요.</div>`:''}
+            ${j.clearanceOwner==='CONSIGNEE'?`<div class="note-warn">⏳ 수입자 통관 완료를 기다리는 상태입니다 (대기).</div>`:''}
+          </div>`:''}
+
+          ${j.currentStep==="cost"?`
+          <div class="field"><label>총 비용 (원)</label>
+            <input type="number" value="${j.cost??''}" placeholder="예: 1850000" onchange="upd('${j.id}','cost',this.value?Number(this.value):null)"></div>`:''}
+
+          <div>
+            <div class="sec-title" style="margin-bottom:8px">할 일</div>
+            <div class="check-list">
+              ${step.items.map((it,i)=>`
+                <label class="check ${ck[i]?'on':''}">
+                  <input type="checkbox" ${ck[i]?'checked':''} onchange="toggleCheck('${j.id}',${i},this.checked)">
+                  <span>${it}</span></label>`).join('')}
+            </div>
+          </div>
+
+          <div class="mistakes">
+            <span class="lbl">자주 하는 실수</span>
+            <ul>${step.mistakes.map(m=>`<li>${m}</li>`).join('')}</ul>
+          </div>
+          <div class="contact">연락처 · <b>${step.contact}</b></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="drawer-foot">
+      ${prevKey(j)&&!j.locked?`<button class="btn ghost" onclick="goPrev('${j.id}')">← 이전</button>`:''}
+      ${j.currentStep!=="lock"&&nk&&!j.locked?`<button class="btn adv" onclick="advance('${j.id}')">다음 단계로 →</button>`:''}
+      ${j.currentStep==="lock"&&!j.locked?`<button class="btn lock" onclick="lockJob('${j.id}')">Job 잠그기</button>`:''}
+      ${j.locked?`<button class="btn ghost" onclick="unlockJob('${j.id}')">잠금 해제</button>`:''}
+    </div>`;
+}
+function inputF(j,k,lbl,type="text"){
+  return `<div class="field"><label>${lbl}</label>
+    <input type="${type}" value="${j[k]??''}" onchange="upd('${j.id}','${k}',this.value)" ${j.locked?'disabled':''}></div>`;
+}
+
+/* ---- mutations ---- */
+function upd(id,k,v){ const j=jobs.find(x=>x.id===id); if(!j)return; j[k]=v; Store.save(j); if(view==='board')renderBoard(); updateCounts(); }
+function updMs(id,k,v){ const j=jobs.find(x=>x.id===id); if(!j)return; j.milestones[k]=v; Store.save(j); if(view==='calendar')renderCalendar(); }
+function onIncoterm(id,v){ const j=jobs.find(x=>x.id===id); if(!j)return; j.incoterm=v;
+  if(["DDP"].includes(v)) j.clearanceOwner="CRANE"; else if(["DAP","DPU"].includes(v)) j.clearanceOwner="CONSIGNEE";
+  Store.save(j); renderDrawer(); if(view==='board')renderBoard(); }
+function setOwner(id,o){ const j=jobs.find(x=>x.id===id); if(!j)return; j.clearanceOwner=o; Store.save(j); renderDrawer(); renderBoard(); }
+function toggleCheck(id,i,on){ const j=jobs.find(x=>x.id===id); if(!j)return; (j.checklist[j.currentStep]=j.checklist[j.currentStep]||{})[i]=on; Store.save(j); renderDrawer(); renderBoard(); }
+function advance(id){ const j=jobs.find(x=>x.id===id); const nk=nextKey(j); if(!nk)return; j.currentStep=nk; Store.save(j); renderDrawer(); renderBoard(); toast("다음 단계로 이동: "+STEP_MAP[nk].label); }
+function goPrev(id){ const j=jobs.find(x=>x.id===id); const pk=prevKey(j); if(!pk)return; j.currentStep=pk; Store.save(j); renderDrawer(); renderBoard(); }
+function moveNext(id){ const j=jobs.find(x=>x.id===id); if(!j||j.locked)return; const nk=nextKey(j); if(!nk)return; j.currentStep=nk; Store.save(j); render(); if(openId===id)renderDrawer(); toast("다음 단계 → "+STEP_MAP[nk].label); }
+function movePrev(id){ const j=jobs.find(x=>x.id===id); if(!j||j.locked)return; const pk=prevKey(j); if(!pk)return; j.currentStep=pk; Store.save(j); render(); if(openId===id)renderDrawer(); toast("이전 단계 → "+STEP_MAP[pk].label); }
+function lockJob(id){ const j=jobs.find(x=>x.id===id); j.locked=true; Store.save(j); renderDrawer(); renderBoard(); updateCounts(); toast("Job 종결(Lock) 완료"); }
+function unlockJob(id){ const j=jobs.find(x=>x.id===id); j.locked=false; Store.save(j); renderDrawer(); renderBoard(); updateCounts(); }
+
+/* ---- Calendar ---- */
+function setView(v){ view=v;
+  document.querySelectorAll(".tab").forEach(t=>t.classList.toggle("active",t.dataset.view===v));
+  document.getElementById("boardView").classList.toggle("hidden",v!=="board");
+  document.getElementById("calendarView").classList.toggle("hidden",v!=="calendar");
+  render();
+}
+function moveMonth(d){ calDate=new Date(calDate.getFullYear(),calDate.getMonth()+d,1); renderCalendar(); }
+function goToday(){ calDate=new Date(2026,5,29); renderCalendar(); }
+function renderCalendar(){
+  const y=calDate.getFullYear(), m=calDate.getMonth();
+  document.getElementById("calTitle").textContent=`${y}년 ${m+1}월`;
+  const grid=document.getElementById("calGrid"); grid.innerHTML="";
+  ["일","월","화","수","목","금","토"].forEach((d,i)=>{
+    const h=document.createElement("div"); h.className="cal-dow"+(i===0?" sun":i===6?" sat":""); h.textContent=d; grid.appendChild(h);
+  });
+  const first=new Date(y,m,1).getDay(), days=new Date(y,m+1,0).getDate();
+  const today=new Date(2026,5,29);
+  const data=visible();
+  for(let i=0;i<first;i++){ const c=document.createElement("div"); c.className="cal-cell out"; grid.appendChild(c); }
+  for(let day=1;day<=days;day++){
+    const cell=document.createElement("div");
+    const dStr=`${y}-${String(m+1).padStart(2,'0')}-${String(day).padStart(2,'0')}`;
+    const isToday=today.getFullYear()===y&&today.getMonth()===m&&today.getDate()===day;
+    cell.className="cal-cell"+(isToday?" today":"");
+    cell.innerHTML=`<div class="dnum">${day}</div>`;
+    data.forEach(j=>{
+      MILESTONES.forEach(ms=>{
+        if(j.milestones[ms.key]===dStr){
+          const ev=document.createElement("div");
+          ev.className="ev"; ev.style.background=ms.color+"22"; ev.style.color=ms.color;
+          ev.innerHTML=`<span class="nm">${j.customer}</span><span class="ms">${ms.label}</span>`;
+          ev.onclick=()=>openDrawer(j.id);
+          cell.appendChild(ev);
+        }
+      });
+      // 명시적 arrival 마일스톤이 없으면 ETA 텍스트(예: "6/16 2350")에서 도착일 추정
+      if(!j.milestones.arrival && parseEtaDate(j.eta,y)===dStr){
+        const c="var(--m-arrival)";
+        const ev=document.createElement("div");
+        ev.className="ev"; ev.style.background=c+"22"; ev.style.color=c;
+        ev.innerHTML=`<span class="nm">${j.customer}</span><span class="ms">ETA</span>`;
+        ev.onclick=()=>openDrawer(j.id);
+        cell.appendChild(ev);
+      }
+    });
+    grid.appendChild(cell);
+  }
+}
+
+/* ---- Add Job ---- */
+function openAdd(){
+  document.getElementById("addBody").innerHTML=`
+    <div class="grid2">
+      <div class="field"><label>HAWB</label><input id="a_hawb" placeholder="CWL26..."></div>
+      <div class="field"><label>MAWB</label><input id="a_mawb" placeholder="014-..."></div>
+      <div class="field"><label>고객사</label><input id="a_customer"></div>
+      <div class="field"><label>수입자(Consignee)</label><input id="a_consignee"></div>
+      <div class="field"><label>Route</label><input id="a_route" placeholder="ORD-ICN"></div>
+      <div class="field"><label>ETA</label><input id="a_eta" placeholder="6/30 1545"></div>
+      <div class="field"><label>서비스 타입</label><select id="a_type"><option value="DTD">DTD · Door→Door</option><option value="DTP">DTP · Door→Port</option></select></div>
+      <div class="field"><label>Incoterm</label><select id="a_inco">${INCOTERMS.map(i=>`<option>${i}</option>`).join('')}</select></div>
+      <div class="field"><label>담당자</label><select id="a_assignee">${ASSIGNEES.map(a=>`<option>${a.name}</option>`).join('')}</select></div>
+    </div>`;
+  document.getElementById("addModal").classList.add("show");
+}
+function closeAdd(){ document.getElementById("addModal").classList.remove("show"); }
+function submitAdd(){
+  const g=id=>document.getElementById(id).value;
+  const type=g("a_type"), inco=g("a_inco");
+  const j={ id:String(Date.now()), hawb:g("a_hawb")||"-", mawb:g("a_mawb")||"-",
+    customer:g("a_customer")||"미지정", consignee:g("a_consignee")||"-", route:(g("a_route")||"").toUpperCase(),
+    serviceType:type, incoterm:inco, assignee:g("a_assignee"), eta:g("a_eta")||"", dueDate:"", tonnage:"",
+    currentStep:"prealert", clearanceOwner: inco==="DDP"?"CRANE":(["DAP","DPU"].includes(inco)?"CONSIGNEE":null),
+    cost:null, locked:false, checklist:{}, milestones:{} };
+  jobs.unshift(j); Store.save(j, true); closeAdd(); render(); toast("Job 추가됨 — Pre-alert 단계에서 시작");
+}
+
+/* ---- utils ---- */
+function parseEtaDate(eta,year){ const m=String(eta||"").match(/(\d{1,2})\/(\d{1,2})/); if(!m)return null;
+  return `${year}-${String(+m[1]).padStart(2,'0')}-${String(+m[2]).padStart(2,'0')}`; }
+function fmtShort(s){ if(!s)return"-"; const d=new Date(s); return `${d.getMonth()+1}/${d.getDate()}`; }
+let toastT;
+function toast(msg,kind){ const t=document.getElementById("toast"); t.textContent=msg; t.className="toast show"+(kind?" "+kind:"");
+  clearTimeout(toastT); toastT=setTimeout(()=>t.classList.remove("show"),2600); }
+
+/* ---- init ---- */
+(async function(){
+  if(APPS_SCRIPT_URL){
+    sheetList=await Store.sheets();
+    if(sheetList.length){ currentSheet=sheetList[0]; renderSheetSelector(); }
+  }
+  jobs=await Store.load(currentSheet);
+  renderSheetSelector();
+  render();
+})();
+
+function renderSheetSelector(){
+  const sel=document.getElementById("sheetSel");
+  if(!sel) return;
+  if(!APPS_SCRIPT_URL || !sheetList.length){ sel.classList.add("hidden"); return; }
+  sel.classList.remove("hidden");
+  sel.innerHTML=sheetList.map(n=>`<option ${n===currentSheet?"selected":""}>${n.replace("Shipments_","").replace("_","-")}</option>`).join("");
+}
+async function onSheetChange(label){
+  const name="Shipments_"+label.replace("-","_");
+  currentSheet=name;
+  jobs=await Store.load(currentSheet);
+  closeDrawer(); render();
+  toast(label+" 시트 로드");
+}
+async function reloadData(){
+  jobs=await Store.load(currentSheet);
+  render(); toast("새로고침 완료");
+}
+</script>
+</body>
+</html>
