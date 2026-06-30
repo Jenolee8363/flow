@@ -74,6 +74,7 @@ input,select{font-family:inherit}
   border:1px solid rgba(251,191,36,.3);padding:4px 10px;border-radius:7px;
 }
 .month-sel{background:var(--panel-2);border:1px solid var(--border);color:var(--text);padding:6px 9px;border-radius:8px;font-size:13px;font-weight:600}
+.btn.on{background:var(--dtp);color:#06302b;border-color:transparent}
 
 /* ---- Board ---- */
 .board-wrap{padding:18px 20px 28px}
@@ -255,6 +256,7 @@ input,select{font-family:inherit}
   <div class="spacer"></div>
   <select id="sheetSel" class="month-sel hidden" onchange="onSheetChange(this.value)" title="월 시트"></select>
   <div class="filters" id="filters"><span class="flabel">담당자</span></div>
+  <button class="btn" id="doneToggle" onclick="toggleDone()" title="완료된 화물 표시/숨김">완료 포함</button>
   <button class="btn primary" id="syncBtn" onclick="reloadData()" title="마스터에서 동기화">↻ 동기화</button>
   <button class="btn primary hidden" id="addBtn" onclick="openAdd()">+ Job 추가</button>
   <span class="sandbox" id="sandboxBadge">연습 모드 · 샘플 데이터</span>
@@ -370,7 +372,7 @@ function prevKey(job){ const o=trackOrder(job.serviceType); const i=o.indexOf(jo
 /* =====================================================================
    STATE + STORE
    ===================================================================== */
-let jobs=[], filterAssignee="all", view="board", calDate=new Date(2026,5,29), openId=null;
+let jobs=[], filterAssignee="all", view="board", calDate=new Date(2026,5,29), openId=null, showDone=false;
 let currentSheet=null, sheetList=[];
 
 /* ---- API (기존 Apps Script 규격 재사용) ---- */
@@ -419,12 +421,10 @@ function parseProjectRemark(pr){
 
 /* Flow 기록에 단계가 없을 때(=새 화물) 1회성 추정. 이후 보드에서 옮기면 Flow 시트에 저장됨 */
 function backfillStep(s){
-  const dd=String(s.DeliveryDate||""), rs=String(s.RemarkStatus||"");
-  if(dd.indexOf("통관")!==-1) return "clearance";
+  const dd=String(s.DeliveryDate||"");
+  if(dd.indexOf("통관")!==-1) return "clearance";   // 명확한 신호만 인정
   if(/마감/.test(dd)) return "cost";
-  if(/착|POST|Post|완료/.test(dd)) return "transport";
-  if(rs.indexOf("완료")!==-1) return "arrival";
-  return "prealert";
+  return "prealert";                                  // 애매하면 Pre-alert에서 시작 (신입이 직접 확인)
 }
 
 /* 마스터 행(s) + Flow 기록(f, 같은 Key)을 하나의 카드로 병합 */
@@ -440,13 +440,16 @@ function shipmentToJob(s, flowMap){
   let cost=null; if(f.Cost!==""&&f.Cost!=null&&!isNaN(Number(f.Cost))) cost=Number(f.Cost);
   const currentStep = (f.Step && STEP_MAP[f.Step]) ? f.Step : backfillStep(s);
   const clearanceOwner = f.ClearanceOwner || (incoterm==="DDP"?"CRANE":(["DAP","DPU"].includes(incoterm)?"CONSIGNEE":null));
+  // 마스터 완료 판정: 완료 칸에 "완료" + Billing 칸에 "O" 둘 다 있을 때만
+  const done = String(s["완료"]||"").trim()==="완료" && String(s.Billing||"").trim().toUpperCase()==="O";
   return {
     id:key, hawb:s.HAWB||"-", mawb:s.MAWB||"-",
     customer:(s.Customer||s.Consignee||"-"), consignee:s.Consignee||"-",
     route:s.Route||"", tonnage:s.Tonnage||"", eta:s.ETA||"", dueDate:s.DueDate||"",
     serviceType, incoterm, assignee:f.Assignee||"",
     currentStep, clearanceOwner, cost,
-    locked: !!(f.Locked && String(f.Locked).trim()),
+    locked: !!(f.Locked && String(f.Locked).trim()) || done,
+    masterDone: done,
     milestones:ms, checklist:ck, projectRemark:s.ProjectRemark||""
   };
 }
@@ -479,7 +482,7 @@ function seedData(){
    RENDER
    ===================================================================== */
 function assigneeColor(n){ const a=ASSIGNEES.find(x=>x.name===n); return a?a.color:"#7c8aa3"; }
-function visible(){ return jobs.filter(j=> filterAssignee==="all" || j.assignee===filterAssignee); }
+function visible(){ return jobs.filter(j=> (showDone || !j.masterDone) && (filterAssignee==="all" || j.assignee===filterAssignee)); }
 
 function render(){
   renderFilters(); updateCounts();
@@ -510,6 +513,14 @@ function updateCounts(){
   document.getElementById("sandboxBadge").classList.toggle("hidden", connected);
   document.getElementById("syncBtn").classList.toggle("hidden", !connected);
   document.getElementById("addBtn").classList.toggle("hidden", connected);
+  renderDoneToggle();
+}
+function toggleDone(){ showDone=!showDone; render(); }
+function renderDoneToggle(){
+  const b=document.getElementById("doneToggle"); if(!b) return;
+  const doneCount=jobs.filter(j=>j.masterDone).length;
+  b.textContent = showDone ? `진행중만 (${doneCount} 숨김 해제됨)` : `완료 포함 (${doneCount})`;
+  b.classList.toggle("on", showDone);
 }
 
 const SECTIONS=[
